@@ -211,7 +211,7 @@ defmodule Foyer.CLI do
     text |> String.split("\n") |> Enum.map_join("\n", &("  " <> &1))
   end
 
-  defp version, do: "0.2.0"
+  defp version, do: "0.3.0"
 
   defp usage do
     """
@@ -232,17 +232,20 @@ defmodule Foyer.CLI do
       --no-furnish      create the workspace but skip .foyer/setup.sh
 
     A project furnishes its rooms by committing an executable .foyer/setup.sh.
-    foyer runs it in the new workspace with JJ_WORKSPACE_ROOT set.
+    foyer runs it in the new workspace with JJ_WORKSPACE_ROOT and FOYER_WORKSPACE
+    (the workspace name) set.
 
     remove runs `jj workspace forget <name>`, then runs .foyer/teardown.sh (if
-    committed) in the now-untracked directory with JJ_WORKSPACE_ROOT set. foyer
-    never deletes files; a teardown script can remove its own directory.
+    committed) in the now-untracked directory with JJ_WORKSPACE_ROOT and
+    FOYER_WORKSPACE set. foyer never deletes files; a teardown script can remove
+    its own directory.
 
     User-global hooks run on EVERY workspace, independent of the project. Drop
     executable scripts in $XDG_CONFIG_HOME/foyer/hooks/create/ and .../remove/
     (or configure programs.foyer.hooks in home-manager). foyer runs each with
-    JJ_WORKSPACE_ROOT set: create hooks after .foyer/setup.sh, remove hooks
-    before .foyer/teardown.sh. A failing hook is a warning, never fatal.
+    JJ_WORKSPACE_ROOT and FOYER_WORKSPACE set: create hooks after
+    .foyer/setup.sh, remove hooks before .foyer/teardown.sh. A failing hook is a
+    warning, never fatal.
     """
   end
 

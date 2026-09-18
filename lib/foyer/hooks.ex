@@ -11,8 +11,9 @@ defmodule Foyer.Hooks do
       $XDG_CONFIG_HOME/foyer/hooks/remove/     (run on every `foyer remove`)
 
   and foyer runs every executable there, in file-name order, with cwd set to the
-  workspace directory and `JJ_WORKSPACE_ROOT` exported — exactly the environment
-  the project script gets. The home-manager module writes these scripts from
+  workspace directory and `JJ_WORKSPACE_ROOT` + `FOYER_WORKSPACE` exported —
+  exactly the environment the project script gets. The home-manager module writes
+  these scripts from
   `programs.foyer.hooks.{create,remove}`, so the whole set lives in one Nix
   config.
 
@@ -67,22 +68,22 @@ defmodule Foyer.Hooks do
   Run the hooks in `hooks_dir` against `workspace_root`.
 
   Each executable in `hooks_dir` (file-name order) is run as `bash <path>` with
-  cwd = `workspace_root` and `JJ_WORKSPACE_ROOT` set to it, mirroring the project
-  script contract. Returns a list of `{path, status}` in run order, where status
-  is `:ok` or `{:failed, message}`. An empty list means nothing ran — no hooks
-  directory, or no executables in it.
+  cwd = `workspace_root` and `env` exported. `env` is the caller-built
+  environment list (see `Foyer.Workspace`), so Hooks stays agnostic to which
+  variables foyer exports. Returns a list of `{path, status}` in run order,
+  where status is `:ok` or `{:failed, message}`. An empty list means nothing ran
+  — no hooks directory, or no executables in it.
 
   Returns `[]` without running anything when `hooks_dir` or `workspace_root` is
   nil: with no config root there is nowhere to look, and with no workspace
   directory there is nowhere for a hook to run.
   """
-  @spec run(module(), String.t() | nil, String.t() | nil) :: [{String.t(), :ok | {:failed, String.t()}}]
-  def run(_runner, nil, _workspace_root), do: []
-  def run(_runner, _hooks_dir, nil), do: []
+  @spec run(module(), String.t() | nil, String.t() | nil, [{String.t(), String.t()}]) ::
+          [{String.t(), :ok | {:failed, String.t()}}]
+  def run(_runner, nil, _workspace_root, _env), do: []
+  def run(_runner, _hooks_dir, nil, _env), do: []
 
-  def run(runner, hooks_dir, workspace_root) do
-    env = [{"JJ_WORKSPACE_ROOT", workspace_root}]
-
+  def run(runner, hooks_dir, workspace_root, env) do
     runner.list_executables(hooks_dir)
     |> Enum.map(fn script ->
       case runner.run("bash", [script], cd: workspace_root, env: env) do

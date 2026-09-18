@@ -66,24 +66,25 @@ defmodule Foyer.HooksTest do
     end
   end
 
-  describe "run/3 discovery and execution" do
-    test "runs each executable in listed order with cwd and JJ_WORKSPACE_ROOT set" do
+  describe "run/4 discovery and execution" do
+    test "runs each executable in listed order with cwd and the given env set" do
       dir = "/cfg/hooks/create"
       a = "#{dir}/10-a"
       b = "#{dir}/20-b"
+      env = [{"JJ_WORKSPACE_ROOT", "/ws"}, {"FOYER_WORKSPACE", "feat"}]
 
       FakeRunner.start(
         executables: %{dir => [a, b]},
         results: %{{"bash", [a]} => {:ok, ""}, {"bash", [b]} => {:ok, ""}}
       )
 
-      assert Hooks.run(FakeRunner, dir, "/ws") == [{a, :ok}, {b, :ok}]
+      assert Hooks.run(FakeRunner, dir, "/ws", env) == [{a, :ok}, {b, :ok}]
 
       assert [{"bash", [^a], opts_a}, {"bash", [^b], opts_b}] = FakeRunner.calls()
       assert opts_a[:cd] == "/ws"
-      assert opts_a[:env] == [{"JJ_WORKSPACE_ROOT", "/ws"}]
+      assert opts_a[:env] == env
       assert opts_b[:cd] == "/ws"
-      assert opts_b[:env] == [{"JJ_WORKSPACE_ROOT", "/ws"}]
+      assert opts_b[:env] == env
     end
 
     test "a failing hook is reported as {:failed, msg}, later hooks still run" do
@@ -96,24 +97,24 @@ defmodule Foyer.HooksTest do
         results: %{{"bash", [a]} => {:error, {1, "boom\n"}}, {"bash", [b]} => {:ok, ""}}
       )
 
-      assert Hooks.run(FakeRunner, dir, "/ws") == [{a, {:failed, "boom"}}, {b, :ok}]
+      assert Hooks.run(FakeRunner, dir, "/ws", []) == [{a, {:failed, "boom"}}, {b, :ok}]
     end
 
     test "empty when the directory holds no executables" do
       FakeRunner.start(executables: %{"/cfg/hooks/create" => []})
-      assert Hooks.run(FakeRunner, "/cfg/hooks/create", "/ws") == []
+      assert Hooks.run(FakeRunner, "/cfg/hooks/create", "/ws", []) == []
       assert FakeRunner.calls() == []
     end
 
     test "empty and runs nothing when the hooks dir is nil" do
       FakeRunner.start()
-      assert Hooks.run(FakeRunner, nil, "/ws") == []
+      assert Hooks.run(FakeRunner, nil, "/ws", []) == []
       assert FakeRunner.calls() == []
     end
 
     test "empty and runs nothing when the workspace root is nil" do
       FakeRunner.start(executables: %{"/cfg/hooks/remove" => ["/cfg/hooks/remove/10-a"]})
-      assert Hooks.run(FakeRunner, "/cfg/hooks/remove", nil) == []
+      assert Hooks.run(FakeRunner, "/cfg/hooks/remove", nil, []) == []
       assert FakeRunner.calls() == []
     end
   end

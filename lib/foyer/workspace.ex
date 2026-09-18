@@ -52,7 +52,7 @@ defmodule Foyer.Workspace do
       true ->
         with :ok <- add_workspace(runner, name, destination, opts) do
           furnish = furnish(runner, destination, opts)
-          hooks = Hooks.run(runner, Map.get(opts, :hooks_dir), destination)
+          hooks = Hooks.run(runner, Map.get(opts, :hooks_dir), destination, env_for(destination, name))
           {:ok, %{destination: destination, furnish: furnish, hooks: hooks}}
         end
     end
@@ -84,7 +84,7 @@ defmodule Foyer.Workspace do
     directory = resolve_destination(opts)
 
     with :ok <- forget_workspace(runner, name) do
-      hooks = Hooks.run(runner, Map.get(opts, :hooks_dir), directory)
+      hooks = Hooks.run(runner, Map.get(opts, :hooks_dir), directory, env_for(directory, name))
       teardown = teardown(runner, directory, opts)
       {:ok, %{name: name, directory: directory, hooks: hooks, teardown: teardown}}
     end
@@ -143,8 +143,9 @@ defmodule Foyer.Workspace do
   end
 
   # Furnish the new room. If the project committed a `.foyer/setup.sh`, run it
-  # with cwd = the new workspace and JJ_WORKSPACE_ROOT exported, exactly as jj
-  # sets it for a `util exec` alias. Returns one of:
+  # with cwd = the new workspace and JJ_WORKSPACE_ROOT + FOYER_WORKSPACE
+  # exported, exactly as jj sets JJ_WORKSPACE_ROOT for a `util exec` alias.
+  # Returns one of:
   #
   #   :skipped        — furnishing was disabled with furnish: false
   #   :none           — no setup script in the workspace, nothing to run
@@ -155,11 +156,11 @@ defmodule Foyer.Workspace do
   # runs and fails IS reported — the workspace exists, but setup did not finish.
   defp furnish(_runner, _destination, %{furnish: false}), do: :skipped
 
-  defp furnish(runner, destination, _opts) do
+  defp furnish(runner, destination, %{name: name}) do
     script = Path.join(destination, @setup_rel)
 
     if runner.file?(script) do
-      env = [{"JJ_WORKSPACE_ROOT", destination}]
+      env = env_for(destination, name)
 
       case runner.run("bash", [script], cd: destination, env: env) do
         {:ok, _} -> :ok
@@ -173,7 +174,8 @@ defmodule Foyer.Workspace do
   # Tear down a removed workspace. jj has already forgotten it, so the directory
   # is untracked when this runs. If the (now-untracked) directory still holds an
   # executable `.foyer/teardown.sh`, run it with cwd = that directory and
-  # JJ_WORKSPACE_ROOT set to it, mirroring the furnish contract. Returns:
+  # JJ_WORKSPACE_ROOT + FOYER_WORKSPACE set, mirroring the furnish contract.
+  # Returns:
   #
   #   :none           — no directory could be resolved, or no teardown script
   #   :ok             — the teardown script ran and succeeded
@@ -183,11 +185,11 @@ defmodule Foyer.Workspace do
   # deletes files itself.
   defp teardown(_runner, nil, _opts), do: :none
 
-  defp teardown(runner, directory, _opts) do
+  defp teardown(runner, directory, %{name: name}) do
     script = Path.join(directory, @teardown_rel)
 
     if runner.file?(script) do
-      env = [{"JJ_WORKSPACE_ROOT", directory}]
+      env = env_for(directory, name)
 
       case runner.run("bash", [script], cd: directory, env: env) do
         {:ok, _} -> :ok
@@ -196,6 +198,15 @@ defmodule Foyer.Workspace do
     else
       :none
     end
+  end
+
+  # The environment foyer exports into every script it runs (project setup.sh /
+  # teardown.sh and the user-global hooks): the workspace directory as
+  # JJ_WORKSPACE_ROOT (matching what jj sets for a `util exec` alias) and the
+  # workspace name as FOYER_WORKSPACE, so a script can act on the name — e.g.
+  # create a bookmark with `jj bookmark create "$FOYER_WORKSPACE" -r @`.
+  defp env_for(directory, name) do
+    [{"JJ_WORKSPACE_ROOT", directory}, {"FOYER_WORKSPACE", name}]
   end
 
   defp append_opt(args, _flag, nil), do: args

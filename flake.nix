@@ -293,8 +293,8 @@
                   description = ''
                     User-global hooks run on every `foyer create`, after the
                     project's `.foyer/setup.sh`. Each runs in the new workspace
-                    with `JJ_WORKSPACE_ROOT` set. A failing hook is a warning,
-                    never fatal.
+                    with `JJ_WORKSPACE_ROOT` and `FOYER_WORKSPACE` set. A failing
+                    hook is a warning, never fatal.
                   '';
                 };
 
@@ -306,8 +306,8 @@
                     User-global hooks run on every `foyer remove`, before the
                     project's `.foyer/teardown.sh` (so a self-deleting teardown
                     never strands them). Each runs in the workspace with
-                    `JJ_WORKSPACE_ROOT` set. A failing hook is a warning, never
-                    fatal.
+                    `JJ_WORKSPACE_ROOT` and `FOYER_WORKSPACE` set. A failing hook
+                    is a warning, never fatal.
                   '';
                 };
               };

@@ -58,7 +58,8 @@ foyer requires `jj` on `PATH`.
 ## The setup script
 
 If the new workspace contains an executable `.foyer/setup.sh`, foyer runs it
-there with `JJ_WORKSPACE_ROOT` pointing at the workspace root. A typical one
+there with `JJ_WORKSPACE_ROOT` pointing at the workspace root and
+`FOYER_WORKSPACE` set to the workspace name. A typical one
 activates the environment:
 
 ```bash
@@ -73,7 +74,7 @@ The script has to be committed.
 
 `foyer remove <name>` is the reverse of `create`. It runs `jj workspace forget
 <name>` first, then, if the directory holds an executable `.foyer/teardown.sh`,
-runs it there with `JJ_WORKSPACE_ROOT` set.
+runs it there with `JJ_WORKSPACE_ROOT` and `FOYER_WORKSPACE` set.
 
 Because we forget the workspace first, A teardown script can clean up
 freely, including deleting its own directory:
@@ -98,8 +99,9 @@ $XDG_CONFIG_HOME/foyer/hooks/remove/    # run on every `foyer remove`
 ```
 
 foyer runs every executable in the relevant directory, in file-name order,
-with `cwd` set to the workspace and `JJ_WORKSPACE_ROOT` exported — the same
-environment the project script gets. Order relative to the project script:
+with `cwd` set to the workspace and `JJ_WORKSPACE_ROOT` + `FOYER_WORKSPACE`
+exported — the same environment the project script gets. Order relative to the
+project script:
 
 - `create` — project `.foyer/setup.sh` first, then the create hooks.
 - `remove` — the remove hooks first, then project `.foyer/teardown.sh`.

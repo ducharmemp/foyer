@@ -100,7 +100,7 @@ defmodule Foyer.WorkspaceTest do
   end
 
   describe "create/2 furnishing" do
-    test "runs .foyer/setup.sh with cwd and JJ_WORKSPACE_ROOT set" do
+    test "runs .foyer/setup.sh with cwd, JJ_WORKSPACE_ROOT and FOYER_WORKSPACE set" do
       script = "/dest/.foyer/setup.sh"
 
       FakeRunner.start(
@@ -114,7 +114,24 @@ defmodule Foyer.WorkspaceTest do
       calls = FakeRunner.calls()
       assert {"bash", [^script], opts} = List.last(calls)
       assert opts[:cd] == "/dest"
-      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}]
+      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}, {"FOYER_WORKSPACE", "feat"}]
+    end
+
+    test "FOYER_WORKSPACE is the workspace name, JJ_WORKSPACE_ROOT the directory — not swapped" do
+      script = "/proj-md-test/.foyer/setup.sh"
+
+      FakeRunner.start(
+        files: [script],
+        results: %{{"bash", [script]} => {:ok, "ok"}}
+      )
+
+      assert {:ok, %{furnish: :ok}} =
+               Workspace.create(FakeRunner, %{name: "md-test", repo_root: "/proj"})
+
+      assert {"bash", [^script], opts} = List.last(FakeRunner.calls())
+      env = opts[:env]
+      assert Enum.find_value(env, fn {k, v} -> k == "FOYER_WORKSPACE" && v end) == "md-test"
+      assert Enum.find_value(env, fn {k, v} -> k == "JJ_WORKSPACE_ROOT" && v end) == "/proj-md-test"
     end
 
     test "reports {:failed, msg} when the setup script fails, but the workspace exists" do
@@ -172,7 +189,7 @@ defmodule Foyer.WorkspaceTest do
              ] = calls
 
       assert hook_opts[:cd] == "/dest"
-      assert hook_opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}]
+      assert hook_opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}, {"FOYER_WORKSPACE", "feat"}]
     end
 
     test "runs multiple create hooks in listed order" do
@@ -271,7 +288,7 @@ defmodule Foyer.WorkspaceTest do
       assert [{"jj", ["workspace", "forget", "feat"], _}, {"bash", [^script], _}] = calls
     end
 
-    test "teardown runs with cwd and JJ_WORKSPACE_ROOT set to the directory" do
+    test "teardown runs with cwd, JJ_WORKSPACE_ROOT and FOYER_WORKSPACE set to the directory and name" do
       script = "/dest/.foyer/teardown.sh"
 
       FakeRunner.start(
@@ -284,7 +301,24 @@ defmodule Foyer.WorkspaceTest do
 
       assert {"bash", [^script], opts} = List.last(FakeRunner.calls())
       assert opts[:cd] == "/dest"
-      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}]
+      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}, {"FOYER_WORKSPACE", "feat"}]
+    end
+
+    test "teardown FOYER_WORKSPACE is the name, JJ_WORKSPACE_ROOT the directory — not swapped" do
+      script = "/proj-md-test/.foyer/teardown.sh"
+
+      FakeRunner.start(
+        files: [script],
+        results: %{{"bash", [script]} => {:ok, "ok"}}
+      )
+
+      assert {:ok, %{teardown: :ok}} =
+               Workspace.remove(FakeRunner, %{name: "md-test", repo_root: "/proj"})
+
+      assert {"bash", [^script], opts} = List.last(FakeRunner.calls())
+      env = opts[:env]
+      assert Enum.find_value(env, fn {k, v} -> k == "FOYER_WORKSPACE" && v end) == "md-test"
+      assert Enum.find_value(env, fn {k, v} -> k == "JJ_WORKSPACE_ROOT" && v end) == "/proj-md-test"
     end
   end
 
@@ -350,7 +384,7 @@ defmodule Foyer.WorkspaceTest do
              ] = calls
 
       assert hook_opts[:cd] == "/dest"
-      assert hook_opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}]
+      assert hook_opts[:env] == [{"JJ_WORKSPACE_ROOT", "/dest"}, {"FOYER_WORKSPACE", "feat"}]
     end
 
     test "a failing remove hook is reported but the remove still succeeds" do

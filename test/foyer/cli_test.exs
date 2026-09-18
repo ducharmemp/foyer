@@ -44,7 +44,7 @@ defmodule Foyer.CLITest do
     end
 
     test "version prints the version" do
-      assert {:ok, "foyer 0.2.0"} = CLI.run(["version"], FakeRunner)
+      assert {:ok, "foyer 0.3.0"} = CLI.run(["version"], FakeRunner)
     end
   end
 
@@ -189,7 +189,7 @@ defmodule Foyer.CLITest do
       # the hook ran in the new workspace directory
       assert {"bash", [^hook], opts} = List.last(FakeRunner.calls())
       assert opts[:cd] == "/repo-feat"
-      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/repo-feat"}]
+      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/repo-feat"}, {"FOYER_WORKSPACE", "feat"}]
     end
 
     test "surfaces a failed create hook as a non-fatal warning" do
@@ -354,7 +354,7 @@ defmodule Foyer.CLITest do
 
       assert {"bash", [^script], opts} = List.last(FakeRunner.calls())
       assert opts[:cd] == "/custom"
-      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/custom"}]
+      assert opts[:env] == [{"JJ_WORKSPACE_ROOT", "/custom"}, {"FOYER_WORKSPACE", "feat"}]
     end
   end
 end
