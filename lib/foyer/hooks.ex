@@ -7,7 +7,7 @@ defmodule Foyer.Hooks do
   clones it, hooks are the reverse — per-user, not per-project. A user drops
   executable scripts into
 
-      $XDG_CONFIG_HOME/foyer/hooks/create/     (run on every `foyer create`)
+      $XDG_CONFIG_HOME/foyer/hooks/create/     (run on every `foyer create` and `foyer resume`)
       $XDG_CONFIG_HOME/foyer/hooks/remove/     (run on every `foyer remove`)
 
   and foyer runs every executable there, in file-name order, with cwd set to the
@@ -19,7 +19,7 @@ defmodule Foyer.Hooks do
 
   Ordering relative to the project script is deliberate and differs by event:
 
-    * create — the project `.foyer/setup.sh` runs first, then the create hooks.
+    * create and resume — the project `.foyer/setup.sh` runs first, then the create hooks.
     * remove — the remove hooks run first, then the project `.foyer/teardown.sh`.
 
   The remove order matters. A teardown script may delete its own workspace

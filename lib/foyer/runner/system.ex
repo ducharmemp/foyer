@@ -1,7 +1,7 @@
 defmodule Foyer.Runner.System do
   @moduledoc """
-  The production runner: shells out with `System.cmd/3` and checks the real
-  filesystem. `opts` accepts `:cd` (working directory) and `:env` (a list of
+  The production runner: shells out with `System.cmd/3` and reads and writes the
+  real filesystem. `opts` accepts `:cd` (working directory) and `:env` (a list of
   `{"NAME", "value"}` pairs). stderr is folded into stdout so a failure carries
   its message in one string.
   """
@@ -45,6 +45,47 @@ defmodule Foyer.Runner.System do
       # yields "nothing to run" rather than crashing a workspace operation.
       {:error, _reason} ->
         []
+    end
+  end
+
+  @impl true
+  def read_file(path), do: File.read(path)
+
+  @impl true
+  def write_file(path, contents) do
+    tmp = "#{path}.tmp.#{System.pid()}.#{System.unique_integer([:positive])}"
+
+    with :ok <- File.mkdir_p(Path.dirname(path)),
+         :ok <- File.write(tmp, contents),
+         :ok <- File.rename(tmp, path) do
+      :ok
+    else
+      {:error, reason} ->
+        File.rm(tmp)
+        {:error, reason}
+    end
+  end
+
+  @impl true
+  def rm(path) do
+    case File.rm(path) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @impl true
+  def list_files(dir) do
+    case File.ls(dir) do
+      {:ok, names} ->
+        {:ok, names |> Enum.sort() |> Enum.map(&Path.join(dir, &1)) |> Enum.filter(&File.regular?/1)}
+
+      {:error, :enoent} ->
+        {:ok, []}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

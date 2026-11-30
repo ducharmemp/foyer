@@ -10,6 +10,11 @@ defmodule Foyer.Runner do
     * `dir?/1`            — does this path exist as a directory?
     * `file?/1`           — does this path exist as a regular file?
     * `list_executables/1` — absolute paths of executable regular files in a directory
+    * `read_file/1`       — read a file's contents
+    * `write_file/2`      — write a file atomically, creating parent directories
+    * `rm/1`              — delete a file; a missing file is not an error
+    * `list_files/1`      — absolute paths of regular files in a directory, sorted by name;
+                            `{:ok, []}` for a missing directory
   """
 
   @type result :: {:ok, String.t()} | {:error, {integer(), String.t()}}
@@ -24,4 +29,9 @@ defmodule Foyer.Runner do
   # how foyer discovers user-global hook scripts without hard-coding a listing
   # of the real filesystem into the core logic.
   @callback list_executables(dir :: String.t()) :: [String.t()]
+
+  @callback read_file(path :: String.t()) :: {:ok, binary()} | {:error, term()}
+  @callback write_file(path :: String.t(), contents :: iodata()) :: :ok | {:error, term()}
+  @callback rm(path :: String.t()) :: :ok | {:error, term()}
+  @callback list_files(dir :: String.t()) :: {:ok, [String.t()]} | {:error, term()}
 end

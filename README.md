@@ -37,6 +37,8 @@ are already on `PATH`, so you can keep going by hand afterwards.
 ```
 foyer create <name> [options]
 foyer remove <name> [--to <dir>]
+foyer list
+foyer resume <name> [--to <dir>]
 ```
 
 `create` options:
@@ -50,8 +52,8 @@ foyer remove <name> [--to <dir>]
 | `-m <message>`    | description for the new working-copy commit           |
 | `--no-furnish`    | create the workspace, skip `.foyer/setup.sh`          |
 
-Run either directly, or as `jj foyer create <name>` — the home-manager module
-installs that alias.
+Run any of them directly, or as `jj foyer create <name>` — the home-manager
+module installs that alias.
 
 foyer requires `jj` on `PATH`.
 
@@ -85,7 +87,44 @@ freely, including deleting its own directory:
 rm -rf "$JJ_WORKSPACE_ROOT"    # self-removal, if you want it
 ```
 
-foyer itself never deletes files.
+foyer itself never deletes workspace files.
+
+## Listing and resuming workspaces
+
+`foyer create` records each workspace it makes, and `foyer remove` deletes the
+record. `foyer list` prints the records from every repo, one per line:
+
+```
+foyer  feature-x  /code/foyer-feature-x
+foyer  old-idea   /code/foyer-old-idea (missing)
+other  bugfix     /code/other-bugfix
+```
+
+The first column is the directory name of the repo's main workspace. `(missing)`
+marks a workspace whose directory no longer exists; `?` marks one whose repo
+foyer could not determine.
+
+`foyer resume <name>` runs `.foyer/setup.sh` and the create hooks (see
+[User-global hooks](#user-global-hooks)) again in a recorded workspace, with the
+same environment as `create`. Use it when what setup.sh built is gone, for
+example after a reboot. resume fails when the directory no longer exists
+(`list` shows it as `(missing)`). When the current repo has a workspace with
+that name, foyer picks it. Otherwise foyer resumes the only workspace with that
+name in any repo, or fails and lists the candidates; `--to <dir>` picks one by
+path.
+
+The records live in `$FOYER_STATE_HOME/workspaces/` (default
+`$XDG_STATE_HOME/foyer/workspaces/`, else `~/.local/state/foyer/workspaces/`),
+one JSON file per workspace. Workspaces made before foyer recorded them, or made
+with plain `jj workspace add`, are not listed.
+
+A workspace removed with plain `jj workspace forget` keeps its record, and
+`foyer remove` then fails at the forget step. Delete its JSON file by hand
+(`grep -l '"name":"<name>"' "$FOYER_STATE_HOME"/workspaces/*.json` finds it).
+
+Paths are recorded as absolute paths without resolving symlinks. On macOS, a
+workspace created with `--to /tmp/x` is recorded as `/tmp/x`, so
+`resume --to /private/tmp/x` does not find it.
 
 ## User-global hooks
 
@@ -94,7 +133,7 @@ that repo shares them. Hooks are the reverse: per-user scripts that run on
 **every** workspace, whatever the project. Drop executable scripts in
 
 ```
-$XDG_CONFIG_HOME/foyer/hooks/create/    # run on every `foyer create`
+$XDG_CONFIG_HOME/foyer/hooks/create/    # run on every `foyer create` and `foyer resume`
 $XDG_CONFIG_HOME/foyer/hooks/remove/    # run on every `foyer remove`
 ```
 
@@ -103,7 +142,7 @@ with `cwd` set to the workspace and `JJ_WORKSPACE_ROOT` + `FOYER_WORKSPACE`
 exported — the same environment the project script gets. Order relative to the
 project script:
 
-- `create` — project `.foyer/setup.sh` first, then the create hooks.
+- `create` and `resume` — project `.foyer/setup.sh` first, then the create hooks.
 - `remove` — the remove hooks first, then project `.foyer/teardown.sh`.
 
 The remove order is deliberate: a teardown may delete its own directory, so

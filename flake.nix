@@ -291,8 +291,9 @@
                   default = [ ];
                   example = lib.literalExpression ''[ { text = "direnv allow"; } { source = ./my-hook.sh; } ]'';
                   description = ''
-                    User-global hooks run on every `foyer create`, after the
-                    project's `.foyer/setup.sh`. Each runs in the new workspace
+                    User-global hooks run on every `foyer create` and
+                    `foyer resume`, after the project's `.foyer/setup.sh`. Each
+                    runs in the workspace
                     with `JJ_WORKSPACE_ROOT` and `FOYER_WORKSPACE` set. A failing
                     hook is a warning, never fatal.
                   '';

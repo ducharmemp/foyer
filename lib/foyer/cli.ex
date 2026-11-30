@@ -6,6 +6,8 @@ defmodule Foyer.CLI do
 
       foyer create <name> [--to <dir>] [--rev <revset>] [--branch <name>] [--remote <r>] [-m <message>] [--no-furnish]
       foyer remove <name> [--to <dir>]
+      foyer list
+      foyer resume <name> [--to <dir>]
       foyer help
       foyer version
 
@@ -16,6 +18,7 @@ defmodule Foyer.CLI do
   """
 
   alias Foyer.Hooks
+  alias Foyer.Registry
   alias Foyer.Workspace
 
   @runner Foyer.Runner.System
@@ -33,6 +36,10 @@ defmodule Foyer.CLI do
 
   def run(["create" | rest], runner), do: create(rest, runner)
   def run(["remove" | rest], runner), do: remove(rest, runner)
+  def run(["list"], runner), do: list(runner)
+  def run(["list", help], _runner) when help in ["--help", "-h"], do: {:ok, usage()}
+  def run(["list" | rest], _runner), do: {:error, "list takes no arguments, got: #{Enum.join(rest, " ")}\n\n#{usage()}"}
+  def run(["resume" | rest], runner), do: resume(rest, runner)
   def run(["help" | _], _runner), do: {:ok, usage()}
   def run(["--help" | _], _runner), do: {:ok, usage()}
   def run(["-h" | _], _runner), do: {:ok, usage()}
@@ -74,7 +81,8 @@ defmodule Foyer.CLI do
           message: parsed[:message],
           furnish: Keyword.get(parsed, :furnish, true),
           repo_root: repo_root(runner),
-          hooks_dir: Hooks.dir(Hooks.config_root(), :create)
+          hooks_dir: Hooks.dir(Hooks.config_root(), :create),
+          state_root: Registry.state_root()
         }
 
         case Workspace.create(runner, opts) do
@@ -137,7 +145,8 @@ defmodule Foyer.CLI do
       name: name,
       destination: parsed[:to],
       repo_root: repo_root(runner),
-      hooks_dir: Hooks.dir(Hooks.config_root(), :remove)
+      hooks_dir: Hooks.dir(Hooks.config_root(), :remove),
+      state_root: Registry.state_root()
     }
 
     case Workspace.remove(runner, opts) do
@@ -146,9 +155,60 @@ defmodule Foyer.CLI do
     end
   end
 
+  defp list(runner) do
+    case Registry.state_root() do
+      nil ->
+        {:error, Registry.no_state_root_message()}
+
+      state_root ->
+        {entries, warnings} = Registry.read(runner, state_root)
+        {:ok, render_list(runner, entries) <> render_warnings(warnings)}
+    end
+  end
+
+  defp resume(args, runner) do
+    {parsed, positional, invalid} = OptionParser.parse(args, strict: [to: :string])
+
+    cond do
+      invalid != [] ->
+        {:error, "unknown option: #{format_invalid(invalid)}\n\n#{usage()}"}
+
+      positional == [] ->
+        {:error, "resume requires a workspace name\n\n#{usage()}"}
+
+      length(positional) > 1 ->
+        {:error, "resume takes one name, got: #{Enum.join(positional, " ")}"}
+
+      true ->
+        [name] = positional
+        do_resume(runner, name, parsed)
+    end
+  end
+
+  defp do_resume(runner, name, parsed) do
+    case Registry.state_root() do
+      nil ->
+        {:error, Registry.no_state_root_message()}
+
+      state_root ->
+        opts = %{
+          name: name,
+          destination: parsed[:to],
+          repo_root: repo_root(runner),
+          hooks_dir: Hooks.dir(Hooks.config_root(), :create),
+          state_root: state_root
+        }
+
+        case Workspace.resume(runner, opts) do
+          {:ok, result} -> {:ok, render_resumed(name, result)}
+          {:error, reason} -> {:error, reason}
+        end
+    end
+  end
+
   # The repo root: prefer JJ_WORKSPACE_ROOT (set by the `jj util exec` alias),
-  # else ask jj. nil when neither is available — Workspace.create then requires
-  # an explicit --to.
+  # else ask jj. nil when neither is available (or jj prints nothing) —
+  # Workspace.create then requires an explicit --to.
   defp repo_root(runner) do
     case System.get_env("JJ_WORKSPACE_ROOT") do
       root when is_binary(root) and root != "" ->
@@ -156,25 +216,33 @@ defmodule Foyer.CLI do
 
       _ ->
         case runner.run("jj", ["workspace", "root"], []) do
-          {:ok, out} -> String.trim(out)
+          {:ok, out} -> with "" <- String.trim(out), do: nil
           {:error, _} -> nil
         end
     end
   end
 
-  defp render_created(name, %{destination: dest, furnish: furnish} = result) do
-    base = "created workspace '#{name}' at #{dest}"
-
-    furnished =
-      case furnish do
-        :ok -> base <> "\nfurnished: ran .foyer/setup.sh"
-        :none -> base <> "\nfurnished: nothing to do (no .foyer/setup.sh)"
-        :skipped -> base <> "\nfurnished: skipped (--no-furnish)"
-        {:failed, msg} -> base <> "\nWARNING: .foyer/setup.sh failed:\n#{indent(msg)}"
-      end
-
-    furnished <> render_hooks(Map.get(result, :hooks, []))
+  defp render_created(name, %{destination: dest} = result) do
+    "created workspace '#{name}' at #{dest}" <>
+      render_furnish(result.furnish) <>
+      render_record(Map.get(result, :registry, :none)) <>
+      render_hooks(Map.get(result, :hooks, []))
   end
+
+  defp render_resumed(name, %{destination: dest} = result) do
+    "resumed workspace '#{name}' at #{dest}" <>
+      render_furnish(result.furnish) <>
+      render_hooks(Map.get(result, :hooks, [])) <>
+      render_warnings(Map.get(result, :warnings, []))
+  end
+
+  defp render_furnish(:ok), do: "\nfurnished: ran .foyer/setup.sh"
+  defp render_furnish(:none), do: "\nfurnished: nothing to do (no .foyer/setup.sh)"
+  defp render_furnish(:skipped), do: "\nfurnished: skipped (--no-furnish)"
+  defp render_furnish({:failed, msg}), do: "\nWARNING: .foyer/setup.sh failed:\n#{indent(msg)}"
+
+  defp render_record({:failed, msg}), do: "\nWARNING: registry: #{msg}"
+  defp render_record(_), do: ""
 
   defp render_removed(name, %{teardown: teardown} = result) do
     base = "forgot workspace '#{name}'"
@@ -188,8 +256,34 @@ defmodule Foyer.CLI do
         {:failed, msg} -> base <> "\nWARNING: .foyer/teardown.sh failed:\n#{indent(msg)}"
       end
 
-    torn_down <> render_hooks(Map.get(result, :hooks, []))
+    torn_down <> render_drop(Map.get(result, :registry, :none)) <> render_hooks(Map.get(result, :hooks, []))
   end
+
+  defp render_drop(:unknown), do: "\nregistry: entry not removed (repo and directory unknown; delete it by hand)"
+  defp render_drop({:failed, messages}), do: render_warnings(messages)
+  defp render_drop(_), do: ""
+
+  defp render_list(_runner, []), do: "no foyer workspaces recorded"
+
+  defp render_list(runner, entries) do
+    rows =
+      entries
+      |> Enum.sort_by(&{&1.repo == nil, &1.repo, &1.name, &1.path})
+      |> Enum.map(fn e ->
+        repo = if e.repo, do: Path.basename(e.repo), else: "?"
+        path = if runner.dir?(e.path), do: e.path, else: e.path <> " (missing)"
+        [repo, e.name, path]
+      end)
+
+    repo_width = rows |> Enum.map(&String.length(Enum.at(&1, 0))) |> Enum.max()
+    name_width = rows |> Enum.map(&String.length(Enum.at(&1, 1))) |> Enum.max()
+
+    Enum.map_join(rows, "\n", fn [repo, name, path] ->
+      String.pad_trailing(repo, repo_width) <> "  " <> String.pad_trailing(name, name_width) <> "  " <> path
+    end)
+  end
+
+  defp render_warnings(warnings), do: Enum.map_join(warnings, "", &("\nWARNING: " <> &1))
 
   # Render the user-global hook results (see Foyer.Hooks). Each hook is one
   # line: a success is reported by name, a failure as a non-fatal WARNING with
@@ -218,10 +312,12 @@ defmodule Foyer.CLI do
     foyer — furnish a jj workspace on arrival
 
     Usage:
-      foyer create <name> [options]   create a workspace and run its setup
+      foyer create <name> [options]    create a workspace and run its setup
       foyer remove <name> [--to <dir>] forget a workspace and run its teardown
-      foyer help                      show this help
-      foyer version                   print the version
+      foyer list                       list the workspaces foyer recorded, in every repo
+      foyer resume <name> [--to <dir>] run setup and create hooks again in a workspace
+      foyer help                       show this help
+      foyer version                    print the version
 
     create options:
       --to <dir>        explicit destination (default: sibling <repo>-<name>)
@@ -237,15 +333,22 @@ defmodule Foyer.CLI do
 
     remove runs `jj workspace forget <name>`, then runs .foyer/teardown.sh (if
     committed) in the now-untracked directory with JJ_WORKSPACE_ROOT and
-    FOYER_WORKSPACE set. foyer never deletes files; a teardown script can remove
-    its own directory.
+    FOYER_WORKSPACE set. foyer never deletes workspace files; a teardown script
+    can remove its own directory.
+
+    create records each workspace in $FOYER_STATE_HOME (default
+    $XDG_STATE_HOME/foyer, else ~/.local/state/foyer); remove deletes the record.
+    list shows the records; (missing) marks a directory that no longer exists, ?
+    an unknown repo.
+    resume finds a recorded workspace by name, preferring the current repo (--to
+    picks one by path), and runs .foyer/setup.sh and the create hooks there again.
 
     User-global hooks run on EVERY workspace, independent of the project. Drop
     executable scripts in $XDG_CONFIG_HOME/foyer/hooks/create/ and .../remove/
     (or configure programs.foyer.hooks in home-manager). foyer runs each with
     JJ_WORKSPACE_ROOT and FOYER_WORKSPACE set: create hooks after
-    .foyer/setup.sh, remove hooks before .foyer/teardown.sh. A failing hook is a
-    warning, never fatal.
+    .foyer/setup.sh (on create and resume), remove hooks before
+    .foyer/teardown.sh. A failing hook is a warning, never fatal.
     """
   end
 
